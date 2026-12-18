@@ -136,7 +136,7 @@ scope(_Meta, ExpandCaptures) ->
 %% Static compilation hook, used in protocol consolidation
 
 consolidate(Map, Checker, TypeSpecs, DocsChunk) ->
-  {Prefix, Forms, _Def, _Defmacro, _Macros} = dynamic_form(Map, nil),
+  {Prefix, Forms, _Def, _Defmacro, _Macros} = dynamic_form(instrument(Map), nil),
   CheckerChunk = checker_chunk(Checker, chunk_opts(Map)),
   load_form(Map, Prefix, Forms, TypeSpecs, DocsChunk ++ CheckerChunk).
 
@@ -166,13 +166,22 @@ compile(#{module := Module, anno := Anno} = BaseMap, Signatures) ->
     end,
 
   MD5 = ets:lookup_element(Set, exports_md5, 2),
-  {Prefix, Forms, Def, Defmacro, Macros} = dynamic_form(Map, MD5),
+  {Prefix, Forms, Def, Defmacro, Macros} = dynamic_form(instrument(Map), MD5),
   {Types, Callbacks, TypeSpecs} = typespecs_form(Map, TranslatedTypespecs, Macros),
 
   ChunkOpts = chunk_opts(Map),
   DocsChunk = docs_chunk(Map, Set, Module, Anno, Def, Defmacro, Types, Callbacks, ChunkOpts),
   CheckerChunk = checker_chunk(Map, Def, Signatures, ChunkOpts),
   load_form(Map, Prefix, Forms, TypeSpecs, DocsChunk ++ CheckerChunk).
+
+%% The instrumentation hook receives the module map before it is translated
+%% and returns it with probes. The debug info keeps the map it received.
+
+instrument(Map) ->
+  case elixir_config:get(instrument) of
+    nil -> Map;
+    {Module, Opts} -> Module:instrument(Map, Opts)
+  end.
 
 chunk_opts(Map) ->
   case lists:member(deterministic, ?key(Map, compile_opts)) of

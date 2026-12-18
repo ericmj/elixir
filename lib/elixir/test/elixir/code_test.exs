@@ -952,6 +952,13 @@ defmodule CodeTest do
     assert_raise RuntimeError, message, fn ->
       Code.put_compiler_option(:debug_info, Process.get(:unused, :not_a_boolean))
     end
+
+    message =
+      "compiler option :instrument should be nil, a module or a {module, opts} tuple, got: \"Mod\""
+
+    assert_raise RuntimeError, message, fn ->
+      Code.put_compiler_option(:instrument, Process.get(:unused, "Mod"))
+    end
   end
 
   describe "fetch_docs/1" do
@@ -1109,6 +1116,95 @@ defmodule Code.SyncTest do
 
     Code.delete_paths([path])
     refute to_charlist(path) in :code.get_path()
+  end
+
+  defmodule Instrumenter do
+    def instrument(%{module: module} = map, {test, modules}) do
+      if module in modules do
+        send(test, {:instrument, module, Map.keys(map)})
+
+        definitions =
+          for {tuple, kind, meta, clauses} <- map.definitions do
+            clauses =
+              for {clause_meta, args, guards, body} <- clauses do
+                probe = {:__executable_line__, clause_meta, [1]}
+                {clause_meta, args, guards, {:__block__, [], [probe, body]}}
+              end
+
+            {tuple, kind, meta, clauses}
+          end
+
+        %{map | definitions: definitions, attributes: [{:instrumented, true} | map.attributes]}
+      else
+        map
+      end
+    end
+  end
+
+  test "instruments modules with the :instrument compiler option" do
+    previous =
+      Code.compiler_options(
+        instrument: {Instrumenter, {self(), [CodeTest.Instrumented]}},
+        debug_info: true
+      )
+
+    try do
+      assert [{CodeTest.Instrumented, binary}] =
+               Code.compile_string("""
+               defmodule CodeTest.Instrumented do
+                 def value, do: :ok
+               end
+               """)
+
+      assert_received {:instrument, CodeTest.Instrumented, keys}
+      assert [:attributes, :definitions, :file, :module, :unreachable] -- keys == []
+
+      assert CodeTest.Instrumented.value() == :ok
+      assert CodeTest.Instrumented.__info__(:attributes)[:instrumented] == [true]
+
+      {:beam_file, _, _, _, _, code} = :beam_disasm.file(binary)
+      [instructions] = for {:function, :value, 0, _, instructions} <- code, do: instructions
+      assert Enum.any?(instructions, &match?({:executable_line, _, 1}, &1))
+
+      # The debug info keeps the definitions before instrumentation
+      {:ok, {_, [debug_info: {:debug_info_v1, backend, data}]}} =
+        :beam_lib.chunks(binary, [:debug_info])
+
+      assert {:ok, %{definitions: [{{:value, 0}, :def, _, [{_, [], [], :ok}]}]}} =
+               backend.debug_info(:elixir_v1, CodeTest.Instrumented, data, [])
+    after
+      Code.compiler_options(previous)
+      :code.purge(CodeTest.Instrumented)
+      :code.delete(CodeTest.Instrumented)
+    end
+  end
+
+  test "instruments consolidated protocols with the :instrument compiler option" do
+    previous = Code.compiler_options(debug_info: true)
+
+    try do
+      write_beam(
+        defprotocol CodeTest.InstrumentedProtocol do
+          def value(term)
+        end
+      )
+
+      Code.put_compiler_option(
+        :instrument,
+        {Instrumenter, {self(), [CodeTest.InstrumentedProtocol]}}
+      )
+
+      {:ok, binary} = Protocol.consolidate(CodeTest.InstrumentedProtocol, [Atom])
+      assert_received {:instrument, CodeTest.InstrumentedProtocol, _keys}
+
+      {:ok, {_, [attributes: attributes]}} = :beam_lib.chunks(binary, [:attributes])
+      assert attributes[:instrumented] == [true]
+    after
+      Code.compiler_options(Map.put(previous, :instrument, nil))
+
+      :code.purge(CodeTest.InstrumentedProtocol)
+      :code.delete(CodeTest.InstrumentedProtocol)
+    end
   end
 
   test "returns previous options when setting compiler options" do

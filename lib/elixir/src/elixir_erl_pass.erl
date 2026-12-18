@@ -68,6 +68,11 @@ translate({'__block__', Meta, Args}, _Ann, S) when is_list(Args) ->
   {TArgs, SA} = translate_block(Args, Ann, [], S),
   {{block, Ann, lists:reverse(TArgs)}, SA};
 
+%% Coverage probes inserted by an instrumentation hook
+
+translate({'__executable_line__', Meta, [Index]}, _Ann, S) when is_integer(Index) ->
+  {{executable_line, ?ann(Meta), Index}, S};
+
 %% Compilation environment macros
 
 translate({'__CALLER__', Meta, Atom}, _Ann, S) when is_atom(Atom) ->
