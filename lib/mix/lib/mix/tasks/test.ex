@@ -420,6 +420,20 @@ defmodule Mix.Tasks.Test do
   It must return either `nil` or an anonymous function of zero arity that
   will run after the test suite is done.
 
+  A tool that instruments modules as they are compiled also exports
+  `instrument/1`, which receives the `test_coverage` options before the
+  project is compiled and returns a keyword list with:
+
+    * `:instrument` - the `:instrument` compiler option, see
+      `Code.put_compiler_option/2`
+
+    * `:coverage_mode` - the coverage mode the modules are loaded in,
+      given to `:code.set_coverage_mode/1`
+
+  The `:instrument` compiler option is part of what decides whether the
+  project is up to date, so switching between `mix test` and
+  `mix test --cover` recompiles the project, but not its dependencies.
+
   ### Agentic usage
 
   Coding agents have two options to automate coverage usage:
@@ -621,24 +635,28 @@ defmodule Mix.Tasks.Test do
     # helper modules that depend on ExUnit.
     Application.ensure_loaded(:ex_unit)
 
-    # --warnings-as-errors in test does not pass down to compile,
-    # if you need this, call compile explicitly before.
-    Mix.Task.run("compile", args -- ["--warnings-as-errors"])
-
     project = Mix.Project.config()
 
     {partitions, opts} = Keyword.pop(opts, :partitions)
     partitioned? = is_integer(partitions) and partitions > 1
 
+    cover_opts =
+      if opts[:cover] do
+        partition = partitioned? && System.get_env("MIX_TEST_PARTITION")
+        cover_opts = process_cover_opts(opts, project[:test_coverage] || [], partition)
+        instrument(cover_opts, args)
+        cover_opts
+      end
+
+    # --warnings-as-errors in test does not pass down to compile,
+    # if you need this, call compile explicitly before.
+    Mix.Task.run("compile", args -- ["--warnings-as-errors"])
+
     # Start cover after we load deps but before we start the app.
     cover =
-      if opts[:cover] do
+      if cover_opts do
         compile_path = Mix.Project.compile_path(project)
-        partition = partitioned? && System.get_env("MIX_TEST_PARTITION")
-
-        cover = process_cover_opts(opts, project[:test_coverage] || [], partition)
-
-        cover[:tool].start(compile_path, cover)
+        cover_opts[:tool].start(compile_path, cover_opts)
       end
 
     # Start the app and configure ExUnit with command line options
@@ -781,6 +799,19 @@ defmodule Mix.Tasks.Test do
         end
 
         :ok
+    end
+  end
+
+  # A tool that instruments modules as they are compiled is usually a
+  # dependency, so dependencies are compiled and loaded before asking it.
+  defp instrument(cover_opts, args) do
+    tool = cover_opts[:tool]
+    Mix.Task.run("loadpaths", args)
+
+    if Code.ensure_loaded?(tool) and function_exported?(tool, :instrument, 1) do
+      instrument = tool.instrument(cover_opts)
+      :code.set_coverage_mode(Keyword.fetch!(instrument, :coverage_mode))
+      Code.put_compiler_option(:instrument, Keyword.fetch!(instrument, :instrument))
     end
   end
 
