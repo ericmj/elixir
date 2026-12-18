@@ -334,6 +334,7 @@ defmodule Code do
                                 [
                                   :on_undefined_variable,
                                   :infer_signatures,
+                                  :instrument,
                                   :no_warn_undefined,
                                   :module_definition
                                 ]
@@ -2166,6 +2167,32 @@ defmodule Code do
       it will disable this option during test (as there is typically no need to infer
       signatures for test files). Outside of Mix projects, it defaults to `[:elixir]`.
 
+    * `:instrument` (since v1.22.0) - a module, or a `{module, opts}` tuple,
+      that instruments every module compiled while it is set, for example to
+      measure test coverage. Before a module is translated to Erlang, the
+      compiler calls `module.instrument(map, opts)` and translates the map it
+      returns. `map` has the module's expanded definitions:
+
+        * `:module` - the module name
+        * `:file` - the absolute path of the module's source file
+        * `:definitions` - a list of `{{name, arity}, kind, meta, clauses}`,
+          where `kind` is `:def`, `:defp`, `:defmacro` or `:defmacrop` and
+          each clause is `{meta, args, guards, body}`, with `args`, `guards`
+          and `body` as expanded quoted expressions
+        * `:unreachable` - the `{name, arity}` of private functions that are
+          never called, which the compiler leaves out
+        * `:attributes` - the persisted module attributes as a list of
+          `{key, value}`
+
+      The instrumenter may change `:definitions` and `:attributes`. In a
+      body, `{:__executable_line__, meta, [index]}` becomes Erlang's
+      `executable_line` instruction with `index`, which the VM counts when
+      it runs in a coverage mode (see `:code.set_coverage_mode/1`) and reports
+      through `:code.get_coverage/2`. Variables an instrumenter adds need a
+      `:version` in their metadata that no other variable of the clause has.
+      The module's debug info keeps the definitions before instrumentation.
+      Defaults to `nil`.
+
     * `:module_definition` (since v1.20.0) - stores if the module definition should
       be `:compiled` (the default) or `:interpreted`. Note this does not affect the
       `.beam` file written to disk, only how the contents inside `defmodule` are
@@ -2245,6 +2272,26 @@ defmodule Code do
     end
 
     :elixir_config.put(key, value)
+    :ok
+  end
+
+  def put_compiler_option(:instrument, value) do
+    value =
+      case value do
+        nil ->
+          nil
+
+        module when is_atom(module) ->
+          {module, []}
+
+        {module, _opts} = value when is_atom(module) ->
+          value
+
+        _ ->
+          raise "compiler option :instrument should be nil, a module or a {module, opts} tuple, got: #{inspect(value)}"
+      end
+
+    :elixir_config.put(:instrument, value)
     :ok
   end
 

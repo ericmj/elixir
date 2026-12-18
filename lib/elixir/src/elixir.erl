@@ -100,6 +100,7 @@ start(_Type, _Args) ->
     {ignore_already_consolidated, false},
     {ignore_module_conflict, false},
     {infer_signatures, [elixir]},
+    {instrument, nil},
     {module_definition, compiled},
     {no_warn_undefined, []},
     {on_undefined_variable, raise},
