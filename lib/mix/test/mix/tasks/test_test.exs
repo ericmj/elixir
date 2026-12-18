@@ -306,6 +306,87 @@ defmodule Mix.Tasks.TestTest do
       end)
     end
 
+    test "compiles the project with the tool's instrumentation" do
+      in_fixture("test_stale", fn ->
+        File.mkdir_p!("deps/instrumenter/lib")
+
+        File.write!("deps/instrumenter/mix.exs", """
+        defmodule Instrumenter.MixProject do
+          use Mix.Project
+
+          def project do
+            [app: :instrumenter, version: "0.0.1"]
+          end
+        end
+        """)
+
+        File.write!("deps/instrumenter/lib/instrumenter.ex", """
+        defmodule Instrumenter do
+          def instrument(opts) do
+            [instrument: {Instrumenter, opts[:output]}, coverage_mode: :line_counters]
+          end
+
+          def instrument(%{module: module, definitions: definitions} = map, "cover")
+              when module in [A, B] do
+            definitions =
+              for {tuple, kind, meta, clauses} <- definitions do
+                clauses =
+                  for {clause_meta, args, guards, body} <- clauses do
+                    probe = {:__executable_line__, clause_meta, [1]}
+                    {clause_meta, args, guards, {:__block__, [], [probe, body]}}
+                  end
+
+                {tuple, kind, meta, clauses}
+              end
+
+            %{map | definitions: definitions}
+          end
+
+          def instrument(map, _output), do: map
+
+          def start(_compile_path, _opts) do
+            fn ->
+              for module <- [A, B] do
+                IO.puts("\#{inspect(module)}: \#{inspect(:code.get_coverage(:cover_id_line, module))}")
+              end
+            end
+          end
+        end
+        """)
+
+        File.write!("mix.exs", """
+        defmodule TestStale.MixProject do
+          use Mix.Project
+
+          def project do
+            [
+              app: :test_stale,
+              version: "0.0.1",
+              test_load_filters: [fn file -> String.ends_with?(file, "_test_stale.exs") end],
+              test_coverage: [tool: Instrumenter],
+              deps: [{:instrumenter, path: "deps/instrumenter"}]
+            ]
+          end
+
+          def application do
+            [applications: []]
+          end
+        end
+        """)
+
+        output = mix(["test", "--cover"])
+        assert output =~ "Compiling 2 files (.ex)"
+        assert output =~ "A: [{1, 2}]"
+        assert output =~ "B: [{1, 1}]"
+
+        assert mix(["test", "--cover"]) =~ "A: [{1, 2}]"
+
+        output = mix(["test"])
+        assert output =~ "Compiling 2 files (.ex)"
+        refute output =~ "A: "
+      end)
+    end
+
     test "supports projects without modules" do
       in_fixture("test_failed", fn ->
         assert {output, 0} = mix_code(["test", "--cover"], [{"PASS_FAILING_TESTS", "true"}])

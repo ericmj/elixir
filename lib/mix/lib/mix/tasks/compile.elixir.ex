@@ -144,8 +144,9 @@ defmodule Mix.Tasks.Compile.Elixir do
     {artifact_opts, opts} = Keyword.split(opts, [:debug_info, :docs])
     base = Keyword.merge(base, artifact_opts)
 
-    # Optional dependencies also affect how artifacts are generated
-    cache_key = {base, srcs, "--no-optional-deps" in args}
+    # Optional dependencies and instrumentation also affect how artifacts are generated
+    cache_key =
+      {base, srcs, "--no-optional-deps" in args, Code.get_compiler_option(:instrument)}
 
     opts =
       base
