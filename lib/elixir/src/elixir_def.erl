@@ -43,7 +43,7 @@ fun_for(Meta, Module, Name, Arity, Kinds, External) ->
         true ->
           (Kind == defmacrop) andalso track_defmacrop(Module, Tuple),
           Local = {value, fun(Fun, Args) -> invoke_local(Meta, Module, Fun, Args, External) end},
-          Clauses = [Clause || {_, Clause} <- ClausesPairs],
+          Clauses = instrument_local(Module, Kind, Tuple, [Clause || {_, Clause} <- ClausesPairs]),
           elixir_erl:definition_to_anonymous(Kind, LocalMeta, Clauses, Local, External);
         false ->
           false
@@ -52,6 +52,12 @@ fun_for(Meta, Module, Name, Arity, Kinds, External) ->
       false
   catch
     _:_ -> false
+  end.
+
+instrument_local(Module, Kind, Tuple, Clauses) ->
+  case elixir_config:get(instrumenter) of
+    nil -> Clauses;
+    Instrumenter -> Instrumenter:instrument_local(Module, Kind, Tuple, Clauses)
   end.
 
 invoke_local(Meta, Module, ErlName, Args, External) ->

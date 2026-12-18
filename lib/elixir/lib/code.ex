@@ -334,6 +334,7 @@ defmodule Code do
                                 [
                                   :on_undefined_variable,
                                   :infer_signatures,
+                                  :instrumenter,
                                   :no_warn_undefined,
                                   :module_definition
                                 ]
@@ -2166,6 +2167,22 @@ defmodule Code do
       it will disable this option during test (as there is typically no need to infer
       signatures for test files). Outside of Mix projects, it defaults to `[:elixir]`.
 
+    * `:instrumenter` (since v1.22.0) - a module, or `nil`, that adds
+      instrumentation, such as coverage probes, to the code the compiler runs.
+      Defaults to `nil`.
+
+      When a macro is used in the module that defines it, the compiler runs
+      it from the module's stored definitions, because the module hasn't been
+      compiled yet. Each time it does, it calls
+      `instrumenter.instrument_local(module, kind, {name, arity}, clauses)`
+      with the expanded clauses of that macro, or of a local function the macro
+      calls, and runs the clauses it returns. Each clause is a
+      `{meta, args, guards, body}` tuple, in the same format as the definitions
+      in the module's debug info. The returned clauses are used for that call
+      only: the module is compiled from its original definitions. They are
+      evaluated with `:erl_eval`, so instrumentation must be ordinary Elixir
+      code, such as remote calls.
+
     * `:module_definition` (since v1.20.0) - stores if the module definition should
       be `:compiled` (the default) or `:interpreted`. Note this does not affect the
       `.beam` file written to disk, only how the contents inside `defmodule` are
@@ -2274,6 +2291,15 @@ defmodule Code do
       end
 
     :elixir_config.put(:infer_signatures, value)
+    :ok
+  end
+
+  def put_compiler_option(:instrumenter, value) do
+    if not is_atom(value) do
+      raise "compiler option :instrumenter should be a module or nil, got: #{inspect(value)}"
+    end
+
+    :elixir_config.put(:instrumenter, value)
     :ok
   end
 
