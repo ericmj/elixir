@@ -136,6 +136,10 @@ defmodule Macro do
     * `:line` - The line number of the AST node. Note line information is discarded
       from quoted code but can be enabled back via the `:line` option.
 
+    * `:macro_call` - The position of the macro call that returned the AST node,
+      as a keyword list with `:line` and, if the call has one, `:column`. The
+      compiler adds it to the node a macro returns when it expands a macro call.
+
   The following metadata keys are enabled by `Code.string_to_quoted/2`:
 
     * `:assoc` - contains metadata about the `=>` operator location in a

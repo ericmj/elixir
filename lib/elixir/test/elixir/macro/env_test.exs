@@ -157,7 +157,10 @@ defmodule Macro.EnvTest do
     test "expands with argument" do
       {:macro, MacroEnvMacros, fun} = expand_require(env(), meta(), MacroEnvMacros, :my_macro, 1)
       assert fun.([], [quote(do: hello())]) == quote(do: foo(hello()))
-      assert fun.([line: 789], [quote(do: hello())]) == quote(line: 789, do: foo(hello()))
+      # the node the macro returns records the position of the call
+      {:foo, meta, args} = fun.([line: 789], [quote(do: hello())])
+      assert meta == [line: 789, macro_call: [line: 789]]
+      assert args == elem(quote(line: 789, do: foo(hello())), 2)
 
       # do not propagate generated: true to arguments
       assert {:foo, outer_meta, [{:hello, inner_meta, []}]} =
@@ -211,7 +214,10 @@ defmodule Macro.EnvTest do
     test "expands with argument" do
       {:macro, MacroEnvMacros, fun} = expand_import(env(), meta(), :my_macro, 1)
       assert fun.([], [quote(do: hello())]) == quote(do: foo(hello()))
-      assert fun.([line: 789], [quote(do: hello())]) == quote(line: 789, do: foo(hello()))
+      # the node the macro returns records the position of the call
+      {:foo, meta, args} = fun.([line: 789], [quote(do: hello())])
+      assert meta == [line: 789, macro_call: [line: 789]]
+      assert args == elem(quote(line: 789, do: foo(hello())), 2)
 
       # do not propagate generated: true to arguments
       assert {:foo, outer_meta, [{:hello, inner_meta, []}]} =

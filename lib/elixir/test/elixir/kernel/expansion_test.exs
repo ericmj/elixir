@@ -563,6 +563,25 @@ defmodule Kernel.ExpansionTest do
     end
   end
 
+  describe "macro calls" do
+    test "record their position on the node the macro returns" do
+      code = Code.string_to_quoted!("if true, do: :ok", columns: true)
+      assert {:case, meta, [true, [do: [{:->, clause_meta, _}, _]]]} = expand(code)
+      assert meta[:macro_call] == [line: 1, column: 1]
+      refute Keyword.has_key?(clause_meta, :macro_call)
+
+      code = Code.string_to_quoted!("if true, do: :ok")
+      assert {:case, meta, _} = expand(code)
+      assert meta[:macro_call] == [line: 1]
+    end
+
+    test "from a macro's quote record their own position" do
+      code = Code.string_to_quoted!("Kernel.ExpansionTest.if_ok(true)", columns: true)
+      assert {:case, meta, _} = expand(code)
+      assert meta[:macro_call] == [line: 1]
+    end
+  end
+
   describe "floats" do
     test "cannot be 0.0 inside match" do
       assert capture_io(:stderr, fn -> expand(quote(do: 0.0 = 0.0)) end) =~
@@ -3239,6 +3258,10 @@ defmodule Kernel.ExpansionTest do
 
   defmacro thirteen do
     13
+  end
+
+  defmacro if_ok(condition) do
+    quote(do: if(unquote(condition), do: :ok))
   end
 
   defp assert_compile_error(message, fun) do

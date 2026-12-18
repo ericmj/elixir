@@ -97,7 +97,8 @@ linify(Line, Key, Exprs) when is_integer(Line) ->
 %% Same as linify but also considers the context counter and generated.
 %% Returns the linified expression and the names of the variables
 %% that received the counter, which are the variables defined by the
-%% expansion itself.
+%% expansion itself. The node the expansion returns records the
+%% position of the macro call under macro_call.
 linify_with_context_counter(ContextMeta, Var, Exprs) when is_list(ContextMeta) ->
   Line = ?line(ContextMeta),
 
@@ -108,7 +109,18 @@ linify_with_context_counter(ContextMeta, Var, Exprs) when is_list(ContextMeta) -
     true -> fun(Meta) -> keynew(line, Meta, Line) end
   end,
 
-  do_linify(Fun, Exprs, Var, Generated, []).
+  {Linified, Vars} = do_linify(Fun, Exprs, Var, Generated, []),
+  {macro_call(Line, ContextMeta, Linified), Vars}.
+
+macro_call(Line, ContextMeta, {Left, Meta, Right}) when Line =/= 0, is_list(Meta) ->
+  Position =
+    case keyfind(column, ContextMeta) of
+      {column, Column} -> [{line, Line}, {column, Column}];
+      false -> [{line, Line}]
+    end,
+  {Left, keystore(macro_call, Meta, Position), Right};
+macro_call(_Line, _ContextMeta, Expr) ->
+  Expr.
 
 do_linify(Fun, {quote, Meta, [_ | _] = Args}, {Receiver, Counter} = Var, Gen, Acc)
     when is_list(Meta) ->
