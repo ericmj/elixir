@@ -322,8 +322,9 @@ defmodule Mix.Tasks.TestTest do
 
         File.write!("deps/instrumenter/lib/instrumenter.ex", """
         defmodule Instrumenter do
-          def instrument(opts) do
-            [instrument: {Instrumenter, opts[:output]}, coverage_mode: :line_counters]
+          def elixirc_options(opts) do
+            :code.set_coverage_mode(:line_counters)
+            [instrument: {Instrumenter, opts[:output]}]
           end
 
           def instrument(%{module: module, definitions: definitions} = map, "cover")
@@ -349,6 +350,8 @@ defmodule Mix.Tasks.TestTest do
               for module <- [A, B] do
                 IO.puts("\#{inspect(module)}: \#{inspect(:code.get_coverage(:cover_id_line, module))}")
               end
+
+              IO.puts("docs: \#{inspect(Code.fetch_docs(A))}")
             end
           end
         end
@@ -364,6 +367,7 @@ defmodule Mix.Tasks.TestTest do
               version: "0.0.1",
               test_load_filters: [fn file -> String.ends_with?(file, "_test_stale.exs") end],
               test_coverage: [tool: Instrumenter],
+              elixirc_options: [docs: false],
               deps: [{:instrumenter, path: "deps/instrumenter"}]
             ]
           end
@@ -378,6 +382,7 @@ defmodule Mix.Tasks.TestTest do
         assert output =~ "Compiling 2 files (.ex)"
         assert output =~ "A: [{1, 2}]"
         assert output =~ "B: [{1, 1}]"
+        assert output =~ "docs: {:error, :chunk_not_found}"
 
         assert mix(["test", "--cover"]) =~ "A: [{1, 2}]"
 
