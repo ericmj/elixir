@@ -21,6 +21,11 @@ defmodule Kernel.QuoteTest do
     assert quote(do: {:a, 1}) == {:a, 1}
   end
 
+  test "no literal positions" do
+    assert quote(do: x || :none) ==
+             {:||, [context: __MODULE__, imports: [{2, Kernel}]], [{:x, [], __MODULE__}, :none]}
+  end
+
   test "keep line" do
     line = __ENV__.line + 2
 

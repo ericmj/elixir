@@ -8,6 +8,8 @@ defmodule MacroEnvMacros do
     quote do: foo(unquote(arg))
   end
 
+  defmacro call_meta(_arg, _block \\ nil), do: Macro.escape(__CALLER__.call_meta)
+
   @deprecated "this is deprecated"
   defmacro my_deprecated_macro(arg), do: arg
 end
@@ -33,6 +35,25 @@ defmodule Macro.EnvTest do
 
   test "inspect" do
     assert inspect(__ENV__) =~ "#Macro.Env<"
+  end
+
+  test "call_meta" do
+    line = __ENV__.line + 1
+    assert [line: ^line, column: column] = call_meta(:arg)
+    assert is_integer(column)
+
+    meta =
+      call_meta(:arg) do
+        :ok
+      end
+
+    assert [literals: [do: [line: do_line, column: _]], line: call_line, column: _] = meta
+
+    assert do_line == call_line + 1
+    assert __ENV__.call_meta == []
+
+    {:macro, _, expand} = expand_import(__ENV__, [line: 7, column: 3], :call_meta, 1)
+    assert expand.([], [:arg]) == [line: 7, column: 3]
   end
 
   test "prune_compile_info" do

@@ -33,7 +33,7 @@ Nonterminals
   kw_eol kw_base kw_data kw_call call_args_no_parens_kw_expr call_args_no_parens_kw
   dot_op dot_alias dot_bracket_identifier dot_call_identifier
   dot_identifier dot_op_identifier dot_do_identifier dot_paren_identifier
-  do_block fn_eoe do_eoe block_eoe block_item block_list
+  do_block fn_eoe do_eoe block_eoe block_item block_list block_stab_eoe
   .
 
 Terminals
@@ -323,12 +323,12 @@ bracket_at_expr -> at_op_eol access_expr bracket_arg :
 
 do_block -> do_eoe 'end' :
               {do_end_meta('$1', '$2'), [[{handle_literal(do, '$1'), {'__block__', meta_from_token('$1'), []}}]]}.
-do_block -> do_eoe stab_eoe 'end' :
-              {do_end_meta('$1', '$3'), [[{handle_literal(do, '$1'), build_stab('$2', meta_from_token('$1'))}]]}.
+do_block -> do_eoe block_stab_eoe 'end' :
+              build_do_block('$1', '$2', [], '$3').
 do_block -> do_eoe block_list 'end' :
-              {do_end_meta('$1', '$3'), [[{handle_literal(do, '$1'), {'__block__', meta_from_token('$1'), []}} | '$2']]}.
-do_block -> do_eoe stab_eoe block_list 'end' :
-              {do_end_meta('$1', '$4'), [[{handle_literal(do, '$1'), build_stab('$2', meta_from_token('$1'))} | '$3']]}.
+              build_do_block('$1', nil, '$2', '$3').
+do_block -> do_eoe block_stab_eoe block_list 'end' :
+              build_do_block('$1', '$2', '$3', '$4').
 
 eoe -> eol : '$1'.
 eoe -> ';' : '$1'.
@@ -367,10 +367,12 @@ stab_expr -> stab_parens_many when_op expr stab_op_eol_and_expr :
 stab_op_eol_and_expr -> stab_op_eol expr : {'$1', '$2'}.
 stab_op_eol_and_expr -> stab_op_eol : warn_empty_stab_clause('$1'), {'$1', handle_literal(nil, '$1')}.
 
-block_item -> block_eoe stab_eoe :
-                {handle_literal(?exprs('$1'), '$1'), build_stab('$2', meta_from_token('$1'))}.
+block_stab_eoe -> stab_eoe : {'$1', stab_literal_position('$1')}.
+
+block_item -> block_eoe block_stab_eoe :
+                build_block_item('$1', '$2').
 block_item -> block_eoe :
-                {handle_literal(?exprs('$1'), '$1'), {'__block__', meta_from_token('$1'), []}}.
+                {{handle_literal(?exprs('$1'), '$1'), {'__block__', meta_from_token('$1'), []}}, []}.
 
 block_list -> block_item : ['$1'].
 block_list -> block_item block_list : ['$1' | '$2'].
@@ -719,6 +721,7 @@ handle_literal(Literal, Token) ->
 handle_literal(Literal, Token, ExtraMeta) ->
   case get(elixir_literal_encoder) of
     false ->
+      get(elixir_literal_positions) andalso put(elixir_last_literal, {Literal, ?location(Token)}),
       Literal;
 
     Fun ->
@@ -739,6 +742,22 @@ handle_number(Number, Token, Original) ->
 
 number_value({_, {_, _, Value}, _}) ->
   Value.
+
+%% The position of the body of a block when it is a single literal.
+stab_literal_position([Expr]) -> literal_position(Expr);
+stab_literal_position(_Stab) -> [].
+
+%% The position of Expr when it is the literal the parser built last.
+%% Literals are built bottom-up, so a literal that ends a body or an
+%% operand is the last one built when the body or operand is reduced.
+literal_position(Expr) ->
+  case get(elixir_literal_positions) andalso get(elixir_last_literal) of
+    {Expr, Location} -> meta_from_location(Location);
+    _ -> []
+  end.
+
+literals_meta([], Meta) -> Meta;
+literals_meta(Literals, Meta) -> [{literals, Literals} | Meta].
 
 %% Operators
 
@@ -777,7 +796,13 @@ build_op(Left, {in_op, NotLocation, 'not in', InLocation}, Right) ->
   {'not', NotMeta, [{'in', InMeta, [Left, Right]}]};
 
 build_op(Left, {_Kind, Location, Op}, Right) ->
-  {Op, newlines_op(Location) ++ meta_from_location(Location), [Left, Right]}.
+  Literals =
+    case literal_position(Right) of
+      [] -> [];
+      Position -> [{right, Position}]
+    end,
+  Meta = literals_meta(Literals, newlines_op(Location) ++ meta_from_location(Location)),
+  {Op, Meta, [Left, Right]}.
 
 build_unary_op({_Kind, {Line, Column, _}, '//'}, Expr) ->
   {Outer, Inner} =
@@ -1132,6 +1157,26 @@ check_stab([_], none) -> block;
 check_stab([_], Meta) -> error_invalid_stab(Meta);
 check_stab([{'->', Meta, [_, _]} | T], _) -> check_stab(T, Meta);
 check_stab([_ | T], MaybeMeta) -> check_stab(T, MaybeMeta).
+
+build_do_block(Do, DoStab, Items, End) ->
+  DoMeta = meta_from_token(Do),
+  {DoBody, DoLiterals} =
+    case DoStab of
+      nil -> {{'__block__', DoMeta, []}, []};
+      {Stab, []} -> {build_stab(Stab, DoMeta), []};
+      {Stab, Position} -> {build_stab(Stab, DoMeta), [{do, Position}]}
+    end,
+  {Blocks, BlockLiterals} = lists:unzip(Items),
+  Meta = literals_meta(DoLiterals ++ lists:append(BlockLiterals), do_end_meta(Do, End)),
+  {Meta, [[{handle_literal(do, Do), DoBody} | Blocks]]}.
+
+build_block_item({_, _, Key} = Token, {Stab, Position}) ->
+  Literals =
+    case Position of
+      [] -> [];
+      _ -> [{Key, Position}]
+    end,
+  {{handle_literal(Key, Token), build_stab(Stab, meta_from_token(Token))}, Literals}.
 
 build_stab(Stab, BlockMeta) ->
   case check_stab(Stab, none) of

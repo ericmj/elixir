@@ -1341,6 +1341,15 @@ defmodule Code do
       itself as the `term`, then the AST is no longer valid. This option
       may still be useful for textual analysis of the source code.
 
+    * `:literal_positions` - when `true`, a node records the positions of
+      the literals it has as a binary operator's right operand or as a
+      block's body, which have no metadata of their own, under
+      `:literals`. For example, `x || :none` has
+      `literals: [right: [line: 1, column: 6]]` and the `else` body of an
+      `if` with a `do`-`end` block whose body is a literal is recorded as
+      `literals: [else: [line: ..., column: ...]]` on the `if`. Ignored when
+      `:literal_encoder` is given. Defaults to `false`.
+
     * `:static_atoms_encoder` - the static atom encoder function, see
       "The `:static_atoms_encoder` function" section below. Note this
       option overrides the `:existing_atoms_only` behavior for static
@@ -2198,7 +2207,8 @@ defmodule Code do
       to the parser when compiling files. It accepts the same options as
       `string_to_quoted/2` (except by the options that change the AST itself).
       This can be used in combination with the tracer to retrieve localized
-      information about events happening during compilation. Defaults to `[columns: true]`.
+      information about events happening during compilation. Defaults to
+      `[columns: true, literal_positions: true]`.
       This option only affects code compilation functions, such as `compile_string/2`
       and `compile_file/2` but not `string_to_quoted/2` and friends, as the
       latter is used for other purposes beyond compilation.

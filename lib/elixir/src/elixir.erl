@@ -103,7 +103,7 @@ start(_Type, _Args) ->
     {module_definition, compiled},
     {no_warn_undefined, []},
     {on_undefined_variable, raise},
-    {parser_options, [{columns, true}]},
+    {parser_options, [{columns, true}, {literal_positions, true}]},
     {relative_paths, true},
     {tracers, []}
     | URIConfig
@@ -199,8 +199,9 @@ start_cli() ->
 
 %% EVAL HOOKS
 
-env_for_eval(#{'__struct__' := 'Elixir.Macro.Env', lexical_tracker := Pid} = Env) when map_size(Env) == 15 ->
+env_for_eval(#{'__struct__' := 'Elixir.Macro.Env', lexical_tracker := Pid} = Env) when map_size(Env) == 16 ->
   NewEnv = Env#{
+    call_meta := [],
     context := nil,
     macro_aliases := [],
     versioned_vars := #{}
@@ -481,7 +482,9 @@ tokens_to_quoted(Tokens, _WarningFile, Opts, Origin) ->
     erase(elixir_parser_warnings),
     erase(elixir_parser_columns),
     erase(elixir_token_metadata),
-    erase(elixir_literal_encoder)
+    erase(elixir_literal_encoder),
+    erase(elixir_literal_positions),
+    erase(elixir_last_literal)
   end.
 
 emit_warnings(Warnings, File, Opts) ->
@@ -542,7 +545,11 @@ put_parsing_state(Opts) ->
     end,
   TokenMetadata = lists:keyfind(token_metadata, 1, Opts) == {token_metadata, true},
   Columns = lists:keyfind(columns, 1, Opts) == {columns, true},
+  LiteralPositions =
+    (LiteralEncoder == false) andalso
+      (lists:keyfind(literal_positions, 1, Opts) == {literal_positions, true}),
   put(elixir_parser_warnings, []),
+  put(elixir_literal_positions, LiteralPositions),
   put(elixir_parser_columns, Columns),
   put(elixir_token_metadata, TokenMetadata),
   put(elixir_literal_encoder, LiteralEncoder).

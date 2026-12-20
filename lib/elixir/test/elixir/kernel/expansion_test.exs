@@ -310,6 +310,68 @@ defmodule Kernel.ExpansionTest do
     end
   end
 
+  describe "Kernel call positions" do
+    defp expand_source(source) do
+      source
+      |> Code.string_to_quoted!(columns: true, literal_positions: true)
+      |> Macro.expand_once(__ENV__)
+    end
+
+    test "if gives its case the call's column and its clauses their literal bodies' positions" do
+      assert {:case, meta, [_, [do: [else_clause, do_clause]]]} =
+               expand_source("if x do\n  y()\nelse\n  :none\nend")
+
+      assert meta[:column] == 1
+      assert {:->, [line: 4, column: 3] ++ _, [_, :none]} = else_clause
+      refute Keyword.has_key?(elem(do_clause, 1), :column)
+    end
+
+    test "unless, &&, ||, and, or give their literal operands' positions to their clauses" do
+      assert {:case, _, [_, [do: [do_clause, _]]]} = expand_source("unless x do\n  :yes\nend")
+      assert {:->, [line: 2, column: 3] ++ _, [_, :yes]} = do_clause
+
+      assert {:case, meta, [_, [do: [_, right]]]} = expand_source("x &&\n  :yes")
+      assert meta[:column] == 3
+      assert {:->, [line: 2, column: 3] ++ _, [_, :yes]} = right
+
+      assert {:case, _, [_, [do: [right, _]]]} = expand_source("x ||\n  :no")
+      assert {:->, [line: 2, column: 3] ++ _, [_, :no]} = right
+
+      assert {:case, _, [_, [do: [_, right, _]]]} = expand_source("x and\n  :yes")
+      assert {:->, [line: 2, column: 3] ++ _, [[true], :yes]} = right
+
+      assert {:case, _, [_, [do: [right, _, _]]]} = expand_source("x or\n  :no")
+      assert {:->, [line: 2, column: 3] ++ _, [[false], :no]} = right
+    end
+
+    test "quoted calls have no column and no literal positions" do
+      assert {:case, meta, [_, [do: clauses]]} =
+               Macro.expand_once(quote(do: if(x, do: :yes, else: :no)), __ENV__)
+
+      refute Keyword.has_key?(meta, :column)
+      assert Enum.all?(clauses, fn {:->, meta, _} -> not Keyword.has_key?(meta, :column) end)
+    end
+
+    test "def records the position of a literal body on its clause" do
+      [{module, _}] =
+        Code.compile_string("""
+        defmodule Kernel.ExpansionTest.LiteralBody do
+          def guarded(x)
+              when is_integer(x) do
+            :pos
+          end
+
+          send(self(), Module.get_definition(__MODULE__, {:guarded, 1}))
+        end
+        """)
+
+      :code.purge(module)
+      :code.delete(module)
+      assert_received {:v1, :def, _, [{meta, _, _, :pos}]}
+      assert meta[:literals] == [do: [line: 4, column: 5]]
+    end
+  end
+
   describe "environment macros" do
     test "__MODULE__" do
       assert expand(quote(do: __MODULE__)) == __MODULE__

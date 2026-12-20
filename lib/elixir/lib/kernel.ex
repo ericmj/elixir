@@ -1999,6 +1999,39 @@ defmodule Kernel do
     {:case, extra ++ meta, args}
   end
 
+  # Prepends each position to the metadata of the clause of the same index.
+  defp annotate_arms({:case, meta, [expr, [do: clauses]]}, positions) do
+    {:case, meta, [expr, [do: annotate_clauses(clauses, positions)]]}
+  end
+
+  defp annotate_clauses([{:->, meta, args} | clauses], [position | positions]) do
+    [{:->, position ++ meta, args} | annotate_clauses(clauses, positions)]
+  end
+
+  defp annotate_clauses(clauses, []), do: clauses
+
+  # The column of the macro call `env` is the caller of, as metadata.
+  defp call_column(env) do
+    case :lists.keyfind(:column, 1, call_meta(env)) do
+      {:column, _} = column -> [column]
+      false -> []
+    end
+  end
+
+  # The position the parser recorded for the literal `key` (a block body or
+  # an operand) of the macro call `env` is the caller of, as metadata.
+  defp literal_meta(env, key) do
+    with {:literals, literals} <- :lists.keyfind(:literals, 1, call_meta(env)),
+         {^key, position} <- :lists.keyfind(key, 1, literals) do
+      position
+    else
+      false -> []
+    end
+  end
+
+  defp call_meta(%{call_meta: meta}), do: meta
+  defp call_meta(_env), do: []
+
   defp x_is_false_or_nil do
     quote generated: true do
       :erlang.orelse(:erlang."=:="(x, false), :erlang."=:="(x, nil))
@@ -2031,7 +2064,7 @@ defmodule Kernel do
   @doc guard: true
   defmacro left or right do
     case __CALLER__.context do
-      nil -> build_boolean_check(:or, left, true, right)
+      nil -> build_boolean_check(:or, left, true, right, __CALLER__)
       :match -> invalid_match!(:or)
       :guard -> quote(do: :erlang.orelse(unquote(left), unquote(right)))
     end
@@ -2062,13 +2095,13 @@ defmodule Kernel do
   @doc guard: true
   defmacro left and right do
     case __CALLER__.context do
-      nil -> build_boolean_check(:and, left, right, false)
+      nil -> build_boolean_check(:and, left, right, false, __CALLER__)
       :match -> invalid_match!(:and)
       :guard -> quote(do: :erlang.andalso(unquote(left), unquote(right)))
     end
   end
 
-  defp build_boolean_check(operator, check, true_clause, false_clause) do
+  defp build_boolean_check(operator, check, true_clause, false_clause, env) do
     bools =
       quote do
         false -> unquote(false_clause)
@@ -2080,9 +2113,18 @@ defmodule Kernel do
         other -> :erlang.error({:badbool, unquote(operator), other})
       end
 
-    annotate_case(
-      [optimize_boolean: true, type_check: {:case, operator}],
-      {:case, [], [check, [do: bools ++ error]]}
+    right =
+      case operator do
+        :and -> [[], literal_meta(env, :right), []]
+        :or -> [literal_meta(env, :right), [], []]
+      end
+
+    annotate_arms(
+      annotate_case(
+        [optimize_boolean: true, type_check: {:case, operator}] ++ call_column(env),
+        {:case, [], [check, [do: bools ++ error]]}
+      ),
+      right
     )
   end
 
@@ -4066,26 +4108,29 @@ defmodule Kernel do
 
   """
   defmacro if(condition, clauses) do
-    build_if(condition, clauses)
+    build_if(condition, clauses, __CALLER__)
   end
 
-  defp build_if(condition, do: do_clause) do
-    build_if(condition, do: do_clause, else: nil)
+  defp build_if(condition, [do: do_clause], env) do
+    build_if(condition, [do: do_clause, else: nil], env)
   end
 
-  defp build_if(condition, do: do_clause, else: else_clause) do
-    annotate_case(
-      [optimize_boolean: true, type_check: {:case, :if}],
-      quote do
-        case unquote(condition) do
-          x when unquote(x_is_false_or_nil()) -> unquote(else_clause)
-          _ -> unquote(do_clause)
+  defp build_if(condition, [do: do_clause, else: else_clause], env) do
+    annotate_arms(
+      annotate_case(
+        [optimize_boolean: true, type_check: {:case, :if}] ++ call_column(env),
+        quote do
+          case unquote(condition) do
+            x when unquote(x_is_false_or_nil()) -> unquote(else_clause)
+            _ -> unquote(do_clause)
+          end
         end
-      end
+      ),
+      [literal_meta(env, :else), literal_meta(env, :do)]
     )
   end
 
-  defp build_if(_condition, _arguments) do
+  defp build_if(_condition, _arguments, _env) do
     raise ArgumentError,
           "invalid or duplicate keys for if, only \"do\" and an optional \"else\" are permitted"
   end
@@ -4116,26 +4161,29 @@ defmodule Kernel do
 
   """
   defmacro unless(condition, clauses) do
-    build_unless(condition, clauses)
+    build_unless(condition, clauses, __CALLER__)
   end
 
-  defp build_unless(condition, do: do_clause) do
-    build_unless(condition, do: do_clause, else: nil)
+  defp build_unless(condition, [do: do_clause], env) do
+    build_unless(condition, [do: do_clause, else: nil], env)
   end
 
-  defp build_unless(condition, do: do_clause, else: else_clause) do
-    annotate_case(
-      [optimize_boolean: true, type_check: {:case, :unless}],
-      quote do
-        case unquote(condition) do
-          x when unquote(x_is_false_or_nil()) -> unquote(do_clause)
-          _ -> unquote(else_clause)
+  defp build_unless(condition, [do: do_clause, else: else_clause], env) do
+    annotate_arms(
+      annotate_case(
+        [optimize_boolean: true, type_check: {:case, :unless}] ++ call_column(env),
+        quote do
+          case unquote(condition) do
+            x when unquote(x_is_false_or_nil()) -> unquote(do_clause)
+            _ -> unquote(else_clause)
+          end
         end
-      end
+      ),
+      [literal_meta(env, :do), literal_meta(env, :else)]
     )
   end
 
-  defp build_unless(_condition, _arguments) do
+  defp build_unless(_condition, _arguments, _env) do
     raise ArgumentError,
           "invalid or duplicate keys for unless, " <>
             "only \"do\" and an optional \"else\" are permitted"
@@ -4409,17 +4457,20 @@ defmodule Kernel do
   defmacro left && right do
     assert_no_match_or_guard_scope(__CALLER__.context, "&&")
 
-    annotate_case(
-      [type_check: {:case, :&&}],
-      quote do
-        case unquote(left) do
-          x when unquote(x_is_false_or_nil()) ->
-            x
+    annotate_arms(
+      annotate_case(
+        [type_check: {:case, :&&}] ++ call_column(__CALLER__),
+        quote do
+          case unquote(left) do
+            x when unquote(x_is_false_or_nil()) ->
+              x
 
-          _ ->
-            unquote(right)
+            _ ->
+              unquote(right)
+          end
         end
-      end
+      ),
+      [[], literal_meta(__CALLER__, :right)]
     )
   end
 
@@ -4452,17 +4503,20 @@ defmodule Kernel do
   defmacro left || right do
     assert_no_match_or_guard_scope(__CALLER__.context, "||")
 
-    annotate_case(
-      [type_check: {:case, :||}],
-      quote do
-        case unquote(left) do
-          x when unquote(x_is_false_or_nil()) ->
-            unquote(right)
+    annotate_arms(
+      annotate_case(
+        [type_check: {:case, :||}] ++ call_column(__CALLER__),
+        quote do
+          case unquote(left) do
+            x when unquote(x_is_false_or_nil()) ->
+              unquote(right)
 
-          x ->
-            x
+            x ->
+              x
+          end
         end
-      end
+      ),
+      [literal_meta(__CALLER__, :right), []]
     )
   end
 
@@ -5533,6 +5587,12 @@ defmodule Kernel do
     module = assert_module_scope(env, kind, 2)
     assert_no_function_scope(env, kind, 2)
 
+    call =
+      case literal_meta(env, :do) do
+        [] -> call
+        position -> put_head_meta(call, literals: [do: position])
+      end
+
     unquoted_call = :elixir_quote.has_unquotes(call)
     unquoted_expr = :elixir_quote.has_unquotes(expr)
 
@@ -5553,6 +5613,14 @@ defmodule Kernel do
       :elixir_def.store_definition(unquote(kind), unquote(store), unquote(pos))
     end
   end
+
+  defp put_head_meta({:when, meta, [head | guards]}, extra),
+    do: {:when, meta, [put_head_meta(head, extra) | guards]}
+
+  defp put_head_meta({name, meta, args}, extra) when is_list(meta),
+    do: {name, extra ++ meta, args}
+
+  defp put_head_meta(other, _extra), do: other
 
   @doc """
   Defines a struct.

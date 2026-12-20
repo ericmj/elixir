@@ -147,9 +147,14 @@ store_definition(Kind, HasNoUnquote, Call, Body, #{line := Line} = E) ->
     _ -> Context
   end,
 
-  Generated = case lists:keyfind(generated, 1, Meta) of
-    {generated, true} = GeneratedPair -> [GeneratedPair | Column];
+  Literals = case lists:keyfind(literals, 1, Meta) of
+    {literals, _} = LiteralsPair -> [LiteralsPair | Column];
     _ -> Column
+  end,
+
+  Generated = case lists:keyfind(generated, 1, Meta) of
+    {generated, true} = GeneratedPair -> [GeneratedPair | Literals];
+    _ -> Literals
   end,
 
   CheckClauses = (Context == []) andalso HasNoUnquote,

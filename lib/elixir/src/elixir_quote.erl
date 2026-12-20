@@ -648,7 +648,7 @@ argument_error(Message) ->
 %% Helpers
 
 meta(Meta, #elixir_quote{op=quote} = Q) ->
-  generated(keep(keydelete(column, Meta), Q), Q);
+  generated(keep(keydelete(literals, keydelete(column, Meta)), Q), Q);
 meta(Meta, Q) ->
   do_quote(Meta, Q).
 

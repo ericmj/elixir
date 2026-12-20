@@ -1131,6 +1131,61 @@ defmodule Kernel.ParserTest do
                }
     end
 
+    test "with :literal_positions" do
+      opts = [columns: true, literal_positions: true]
+      string_to_quoted = &Code.string_to_quoted!(&1, opts)
+
+      assert string_to_quoted.("x ||\n  :none") ==
+               {:||, [literals: [right: [line: 2, column: 3]], line: 1, column: 3],
+                [{:x, [line: 1, column: 1], nil}, :none]}
+
+      assert string_to_quoted.("x || [1]") ==
+               {:||, [literals: [right: [line: 1, column: 6]], line: 1, column: 3],
+                [{:x, [line: 1, column: 1], nil}, [1]]}
+
+      assert string_to_quoted.("x || y") ==
+               {:||, [line: 1, column: 3],
+                [{:x, [line: 1, column: 1], nil}, {:y, [line: 1, column: 6], nil}]}
+
+      assert string_to_quoted.("if x do\n  y()\nelse\n  :none\nend") ==
+               {:if, [literals: [else: [line: 4, column: 3]], line: 1, column: 1],
+                [
+                  {:x, [line: 1, column: 4], nil},
+                  [do: {:y, [line: 2, column: 3], []}, else: :none]
+                ]}
+
+      assert string_to_quoted.("try do\n  :ok\nafter\n  x()\nend") ==
+               {:try, [literals: [do: [line: 2, column: 3]], line: 1, column: 1],
+                [[do: :ok, after: {:x, [line: 4, column: 3], []}]]}
+
+      assert string_to_quoted.("case x do\n  1 ->\n    {:a, :b}\nend") ==
+               {:case, [line: 1, column: 1],
+                [
+                  {:x, [line: 1, column: 6], nil},
+                  [
+                    do: [
+                      {:->, [literals: [right: [line: 3, column: 5]], line: 2, column: 5],
+                       [[1], {:a, :b}]}
+                    ]
+                  ]
+                ]}
+
+      # A block of several expressions has no literal body.
+      assert string_to_quoted.("if x do\n  y()\n  :ok\nend") ==
+               {:if, [line: 1, column: 1],
+                [
+                  {:x, [line: 1, column: 4], nil},
+                  [do: {:__block__, [line: 1, column: 6], [{:y, [line: 2, column: 3], []}, :ok]}]
+                ]}
+
+      # The literal encoder gives literals their own metadata.
+      assert Code.string_to_quoted!("x || :none",
+               literal_positions: true,
+               literal_encoder: &{:ok, {:__block__, &2, [&1]}}
+             ) ==
+               {:||, [line: 1], [{:x, [line: 1], nil}, {:__block__, [line: 1], [:none]}]}
+    end
+
     test "with :literal_encoder" do
       opts = [literal_encoder: &{:ok, {:__block__, &2, [&1]}}, token_metadata: true]
       string_to_quoted = &Code.string_to_quoted!(&1, opts)
