@@ -43,7 +43,7 @@ fun_for(Meta, Module, Name, Arity, Kinds, External) ->
         true ->
           (Kind == defmacrop) andalso track_defmacrop(Module, Tuple),
           Local = {value, fun(Fun, Args) -> invoke_local(Meta, Module, Fun, Args, External) end},
-          Clauses = [Clause || {_, Clause} <- ClausesPairs],
+          Clauses = instrument_local(Module, Kind, Tuple, [Clause || {_, Clause} <- ClausesPairs]),
           elixir_erl:definition_to_anonymous(Kind, LocalMeta, Clauses, Local, External);
         false ->
           false
@@ -52,6 +52,22 @@ fun_for(Meta, Module, Name, Arity, Kinds, External) ->
       false
   catch
     _:_ -> false
+  end.
+
+%% The instrumentation hook may also instrument the clauses of macros and
+%% the local functions they call when they are evaluated during expansion.
+
+instrument_local(Module, Kind, Tuple, Clauses) ->
+  case elixir_config:get(instrument) of
+    nil ->
+      Clauses;
+    {Instrument, Opts} ->
+      _ = code:ensure_loaded(Instrument),
+
+      case erlang:function_exported(Instrument, instrument_local, 5) of
+        true -> Instrument:instrument_local(Module, Kind, Tuple, Clauses, Opts);
+        false -> Clauses
+      end
   end.
 
 invoke_local(Meta, Module, ErlName, Args, External) ->
