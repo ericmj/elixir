@@ -420,19 +420,17 @@ defmodule Mix.Tasks.Test do
   It must return either `nil` or an anonymous function of zero arity that
   will run after the test suite is done.
 
-  A tool that instruments modules as they are compiled also exports
-  `instrument/1`, which receives the `test_coverage` options before the
-  project is compiled and returns a keyword list with:
-
-    * `:instrument` - the `:instrument` compiler option, see
-      `Code.put_compiler_option/2`
-
-    * `:coverage_mode` - the coverage mode the modules are loaded in,
-      given to `:code.set_coverage_mode/1`
-
-  The `:instrument` compiler option is part of what decides whether the
-  project is up to date, so switching between `mix test` and
+  A tool that needs the project compiled with other compiler options, such
+  as the `:instrument` option of `Code.put_compiler_option/2`, also exports
+  `elixirc_options/1`. It receives the `test_coverage` options before the
+  project is compiled and returns compiler options, which are merged into
+  the project's `:elixirc_options`. As with any `:elixirc_options`, they
+  apply only to the project's own source files and changing them
+  recompiles the project, so switching between `mix test` and
   `mix test --cover` recompiles the project, but not its dependencies.
+  A tool that loads modules in a coverage mode calls
+  `:code.set_coverage_mode/1` in `elixirc_options/1`, before any of the
+  project's modules are loaded.
 
   ### Agentic usage
 
@@ -644,7 +642,7 @@ defmodule Mix.Tasks.Test do
       if opts[:cover] do
         partition = partitioned? && System.get_env("MIX_TEST_PARTITION")
         cover_opts = process_cover_opts(opts, project[:test_coverage] || [], partition)
-        instrument(cover_opts, args)
+        put_tool_elixirc_options(cover_opts, args)
         cover_opts
       end
 
@@ -802,16 +800,16 @@ defmodule Mix.Tasks.Test do
     end
   end
 
-  # A tool that instruments modules as they are compiled is usually a
-  # dependency, so dependencies are compiled and loaded before asking it.
-  defp instrument(cover_opts, args) do
+  # The tool is usually a dependency, so dependencies are compiled and
+  # loaded before asking it.
+  defp put_tool_elixirc_options(cover_opts, args) do
     tool = cover_opts[:tool]
     Mix.Task.run("loadpaths", args)
 
-    if Code.ensure_loaded?(tool) and function_exported?(tool, :instrument, 1) do
-      instrument = tool.instrument(cover_opts)
-      :code.set_coverage_mode(Keyword.fetch!(instrument, :coverage_mode))
-      Code.put_compiler_option(:instrument, Keyword.fetch!(instrument, :instrument))
+    if Code.ensure_loaded?(tool) and function_exported?(tool, :elixirc_options, 1) do
+      elixirc_options = Mix.Project.config()[:elixirc_options] || []
+      tool_options = tool.elixirc_options(cover_opts)
+      Mix.ProjectStack.merge_config(elixirc_options: Keyword.merge(elixirc_options, tool_options))
     end
   end
 
