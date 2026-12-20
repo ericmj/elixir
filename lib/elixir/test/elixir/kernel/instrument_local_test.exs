@@ -9,7 +9,9 @@ defmodule Kernel.InstrumentLocalTest do
 
   def instrument(map, _opts), do: map
 
-  def instrument_local(module, kind, fun_arity, clauses, opts) do
+  def instrument_local(map, opts) do
+    %{module: module, file: file, definitions: [{fun_arity, kind, _meta, clauses}]} = map
+    ^file = __ENV__.file
     probe = {{:., [], [__MODULE__, :hit]}, [], [{:{}, [], [opts, module, kind, fun_arity]}]}
 
     for {meta, args, guards, body} <- clauses do
@@ -89,7 +91,7 @@ defmodule Kernel.InstrumentLocalTest do
     assert NoOptions.four() == 4
   end
 
-  test "does not instrument when the module doesn't export instrument_local/5" do
+  test "does not instrument when the module doesn't export instrument_local/2" do
     Code.put_compiler_option(:instrument, WithoutLocal)
 
     defmodule NoLocalCallback do
