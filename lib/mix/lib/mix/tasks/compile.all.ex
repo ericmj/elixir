@@ -17,6 +17,13 @@ defmodule Mix.Tasks.Compile.All do
   def run(args) do
     Mix.Project.get!()
 
+    # `mix test --cover` passes its arguments to compile. The coverage tool
+    # is asked here, once per project and before the code paths are pruned
+    # and any compiler runs.
+    if "--cover" in args do
+      put_coverage_elixirc_options(Mix.Project.config())
+    end
+
     config = Mix.Project.config()
 
     Mix.Project.with_build_lock(config, fn ->
@@ -95,6 +102,24 @@ defmodule Mix.Tasks.Compile.All do
     end
 
     {status, diagnostics}
+  end
+
+  defp put_coverage_elixirc_options(config) do
+    test_coverage = config[:test_coverage] || []
+    tool = test_coverage[:tool]
+
+    if tool && Code.ensure_loaded?(tool) && function_exported?(tool, :elixirc_options, 1) do
+      tool_options = tool.elixirc_options(test_coverage)
+      elixirc_options = Keyword.merge(config[:elixirc_options] || [], tool_options)
+      Mix.ProjectStack.merge_config(elixirc_options: elixirc_options)
+
+      # Umbrellas and shared builds consolidate protocols after all projects
+      # compile, each with the options of the project whose compile path has it.
+      compiler_options = Keyword.take(tool_options, Code.available_compiler_options())
+      by_path = Mix.State.get(:coverage_compiler_options, %{})
+      by_path = Map.put(by_path, Mix.Project.compile_path(config), compiler_options)
+      Mix.State.put(:coverage_compiler_options, by_path)
+    end
   end
 
   @doc """

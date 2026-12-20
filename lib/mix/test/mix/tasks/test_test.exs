@@ -322,12 +322,12 @@ defmodule Mix.Tasks.TestTest do
 
         File.write!("deps/instrumenter/lib/instrumenter.ex", """
         defmodule Instrumenter do
-          def elixirc_options(opts) do
+          def elixirc_options(_opts) do
             :code.set_coverage_mode(:line_counters)
-            [instrument: {Instrumenter, opts[:output]}]
+            [instrument: {Instrumenter, :instrumented}]
           end
 
-          def instrument(%{module: module, definitions: definitions} = map, "cover")
+          def instrument(%{module: module, definitions: definitions} = map, :instrumented)
               when module in [A, B] do
             definitions =
               for {tuple, kind, meta, clauses} <- definitions do
@@ -389,6 +389,83 @@ defmodule Mix.Tasks.TestTest do
         output = mix(["test"])
         assert output =~ "Compiling 2 files (.ex)"
         refute output =~ "A: "
+      end)
+    end
+
+    test "compiles each app of an umbrella with its tool's instrumentation" do
+      in_fixture("umbrella_test", fn ->
+        File.mkdir_p!("instrumenter/lib")
+
+        File.write!("instrumenter/mix.exs", """
+        defmodule Instrumenter.MixProject do
+          use Mix.Project
+
+          def project do
+            [app: :instrumenter, version: "0.0.1"]
+          end
+        end
+        """)
+
+        File.write!("instrumenter/lib/instrumenter.ex", """
+        defmodule Instrumenter do
+          def elixirc_options(opts) do
+            :code.set_coverage_mode(:line_counters)
+            [instrument: {Instrumenter, opts[:modules]}]
+          end
+
+          def instrument(%{module: module, definitions: definitions} = map, modules) do
+            if module in modules do
+              definitions =
+                for {tuple, kind, meta, clauses} <- definitions do
+                  clauses =
+                    for {clause_meta, args, guards, body} <- clauses do
+                      probe = {:__executable_line__, clause_meta, [1]}
+                      {clause_meta, args, guards, {:__block__, [], [probe, body]}}
+                    end
+
+                  {tuple, kind, meta, clauses}
+                end
+
+              %{map | definitions: definitions}
+            else
+              map
+            end
+          end
+
+          def start(_compile_path, opts) do
+            fn ->
+              for module <- opts[:modules] do
+                IO.puts("\#{inspect(module)}: \#{inspect(:code.get_coverage(:cover_id_line, module))}")
+              end
+            end
+          end
+        end
+        """)
+
+        # Bar.Protocol is consolidated once both apps compiled, with the
+        # options of bar, the app that defines it.
+        for {app, modules} <- [foo: [Foo], bar: [Bar, Bar.Protocol]] do
+          File.write!("apps/#{app}/mix.exs", """
+          defmodule #{inspect(hd(modules))}.MixProject do
+            use Mix.Project
+
+            def project do
+              [
+                app: #{inspect(app)},
+                version: "0.1.0",
+                test_load_filters: [~r/.*_tests\\.exs/],
+                test_coverage: [tool: Instrumenter, modules: #{inspect(modules)}],
+                deps: [{:instrumenter, path: "../../instrumenter"}]
+              ]
+            end
+          end
+          """)
+        end
+
+        output = mix(["test", "--cover"])
+        assert output =~ "Foo: [{1, 1}]"
+        assert output =~ "Bar: [{1, 1}]"
+        assert output =~ "Bar.Protocol: [{1, "
       end)
     end
 

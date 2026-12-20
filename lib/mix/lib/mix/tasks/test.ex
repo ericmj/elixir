@@ -422,15 +422,18 @@ defmodule Mix.Tasks.Test do
 
   A tool that needs the project compiled with other compiler options, such
   as the `:instrument` option of `Code.put_compiler_option/2`, also exports
-  `elixirc_options/1`. It receives the `test_coverage` options before the
-  project is compiled and returns compiler options, which are merged into
-  the project's `:elixirc_options`. As with any `:elixirc_options`, they
-  apply only to the project's own source files and changing them
-  recompiles the project, so switching between `mix test` and
-  `mix test --cover` recompiles the project, but not its dependencies.
-  A tool that loads modules in a coverage mode calls
-  `:code.set_coverage_mode/1` in `elixirc_options/1`, before any of the
-  project's modules are loaded.
+  `elixirc_options/1`. When `mix test --cover` compiles a project, or each
+  child of an umbrella project, it calls `elixirc_options/1` with the
+  project's `test_coverage` configuration before any of the project's files
+  are compiled, and merges the compiler options it returns into the
+  project's `:elixirc_options`. As with any `:elixirc_options`, they apply
+  only to the project's own source files and changing them recompiles the
+  project, so switching between `mix test` and `mix test --cover`
+  recompiles the project, but not its dependencies. The protocols the
+  project defines are consolidated with them too, including in umbrella
+  projects, which consolidate once all children compiled. A tool that loads
+  modules in a coverage mode calls `:code.set_coverage_mode/1` in
+  `elixirc_options/1`, before any of the project's modules are loaded.
 
   ### Agentic usage
 
@@ -633,28 +636,24 @@ defmodule Mix.Tasks.Test do
     # helper modules that depend on ExUnit.
     Application.ensure_loaded(:ex_unit)
 
+    # --warnings-as-errors in test does not pass down to compile,
+    # if you need this, call compile explicitly before.
+    Mix.Task.run("compile", args -- ["--warnings-as-errors"])
+
     project = Mix.Project.config()
 
     {partitions, opts} = Keyword.pop(opts, :partitions)
     partitioned? = is_integer(partitions) and partitions > 1
 
-    cover_opts =
-      if opts[:cover] do
-        partition = partitioned? && System.get_env("MIX_TEST_PARTITION")
-        cover_opts = process_cover_opts(opts, project[:test_coverage] || [], partition)
-        put_tool_elixirc_options(cover_opts, args)
-        cover_opts
-      end
-
-    # --warnings-as-errors in test does not pass down to compile,
-    # if you need this, call compile explicitly before.
-    Mix.Task.run("compile", args -- ["--warnings-as-errors"])
-
     # Start cover after we load deps but before we start the app.
     cover =
-      if cover_opts do
+      if opts[:cover] do
         compile_path = Mix.Project.compile_path(project)
-        cover_opts[:tool].start(compile_path, cover_opts)
+        partition = partitioned? && System.get_env("MIX_TEST_PARTITION")
+
+        cover = process_cover_opts(opts, project[:test_coverage] || [], partition)
+
+        cover[:tool].start(compile_path, cover)
       end
 
     # Start the app and configure ExUnit with command line options
@@ -797,19 +796,6 @@ defmodule Mix.Tasks.Test do
         end
 
         :ok
-    end
-  end
-
-  # The tool is usually a dependency, so dependencies are compiled and
-  # loaded before asking it.
-  defp put_tool_elixirc_options(cover_opts, args) do
-    tool = cover_opts[:tool]
-    Mix.Task.run("loadpaths", args)
-
-    if Code.ensure_loaded?(tool) and function_exported?(tool, :elixirc_options, 1) do
-      elixirc_options = Mix.Project.config()[:elixirc_options] || []
-      tool_options = tool.elixirc_options(cover_opts)
-      Mix.ProjectStack.merge_config(elixirc_options: Keyword.merge(elixirc_options, tool_options))
     end
   end
 
