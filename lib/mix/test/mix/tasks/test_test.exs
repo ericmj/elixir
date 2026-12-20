@@ -339,17 +339,21 @@ defmodule Mix.Tasks.TestTest do
         File.write!("deps/instrumenter/lib/instrumenter.ex", """
         defmodule Instrumenter do
           def elixirc_options(_opts) do
-            :code.set_coverage_mode(:line_counters)
+            :persistent_term.put(Instrumenter, :counters.new(2, []))
             [instrument: {Instrumenter, :instrumented}]
           end
 
+          def hit(index), do: :counters.add(:persistent_term.get(Instrumenter), index, 1)
+
           def instrument(%{module: module, definitions: definitions} = map, :instrumented)
               when module in [A, B] do
+            index = if module == A, do: 1, else: 2
+
             definitions =
               for {tuple, kind, meta, clauses} <- definitions do
                 clauses =
                   for {clause_meta, args, guards, body} <- clauses do
-                    probe = {:__executable_line__, clause_meta, [1]}
+                    probe = {{:., [], [Instrumenter, :hit]}, clause_meta, [index]}
                     {clause_meta, args, guards, {:__block__, [], [probe, body]}}
                   end
 
@@ -363,8 +367,9 @@ defmodule Mix.Tasks.TestTest do
 
           def start(_compile_path, _opts) do
             fn ->
-              for module <- [A, B] do
-                IO.puts("\#{inspect(module)}: \#{inspect(:code.get_coverage(:cover_id_line, module))}")
+              for {module, index} <- [A: 1, B: 2] do
+                count = :counters.get(:persistent_term.get(Instrumenter), index)
+                IO.puts("\#{inspect(module)}: \#{count}")
               end
 
               IO.puts("docs: \#{inspect(Code.fetch_docs(A))}")
@@ -396,11 +401,11 @@ defmodule Mix.Tasks.TestTest do
 
         output = mix(["test", "--cover"])
         assert output =~ "Compiling 2 files (.ex)"
-        assert output =~ "A: [{1, 2}]"
-        assert output =~ "B: [{1, 1}]"
+        assert output =~ "A: 2"
+        assert output =~ "B: 1"
         assert output =~ "docs: {:error, :chunk_not_found}"
 
-        assert mix(["test", "--cover"]) =~ "A: [{1, 2}]"
+        assert mix(["test", "--cover"]) =~ "A: 2"
 
         output = mix(["test"])
         assert output =~ "Compiling 2 files (.ex)"
@@ -424,9 +429,19 @@ defmodule Mix.Tasks.TestTest do
 
         File.write!("instrumenter/lib/instrumenter.ex", """
         defmodule Instrumenter do
+          @modules [Foo, Bar, Bar.Protocol]
+
           def elixirc_options(opts) do
-            :code.set_coverage_mode(:line_counters)
+            unless :persistent_term.get(Instrumenter, nil) do
+              :persistent_term.put(Instrumenter, :counters.new(length(@modules), []))
+            end
+
             [instrument: {Instrumenter, opts[:modules]}]
+          end
+
+          def hit(module) do
+            index = Enum.find_index(@modules, &(&1 == module)) + 1
+            :counters.add(:persistent_term.get(Instrumenter), index, 1)
           end
 
           def instrument(%{module: module, definitions: definitions} = map, modules) do
@@ -435,7 +450,7 @@ defmodule Mix.Tasks.TestTest do
                 for {tuple, kind, meta, clauses} <- definitions do
                   clauses =
                     for {clause_meta, args, guards, body} <- clauses do
-                      probe = {:__executable_line__, clause_meta, [1]}
+                      probe = {{:., [], [Instrumenter, :hit]}, clause_meta, [module]}
                       {clause_meta, args, guards, {:__block__, [], [probe, body]}}
                     end
 
@@ -451,7 +466,9 @@ defmodule Mix.Tasks.TestTest do
           def start(_compile_path, opts) do
             fn ->
               for module <- opts[:modules] do
-                IO.puts("\#{inspect(module)}: \#{inspect(:code.get_coverage(:cover_id_line, module))}")
+                index = Enum.find_index(@modules, &(&1 == module)) + 1
+                count = :counters.get(:persistent_term.get(Instrumenter), index)
+                IO.puts("\#{inspect(module)}: \#{count}")
               end
             end
           end
@@ -479,9 +496,9 @@ defmodule Mix.Tasks.TestTest do
         end
 
         output = mix(["test", "--cover"])
-        assert output =~ "Foo: [{1, 1}]"
-        assert output =~ "Bar: [{1, 1}]"
-        assert output =~ "Bar.Protocol: [{1, "
+        assert output =~ "Foo: 1"
+        assert output =~ "Bar: 1"
+        assert output =~ ~r"Bar.Protocol: [1-9]"
       end)
     end
 

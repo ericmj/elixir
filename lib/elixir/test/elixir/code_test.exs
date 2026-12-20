@@ -1127,7 +1127,7 @@ defmodule Code.SyncTest do
           for {tuple, kind, meta, clauses} <- map.definitions do
             clauses =
               for {clause_meta, args, guards, body} <- clauses do
-                probe = {:__executable_line__, clause_meta, [1]}
+                probe = {{:., [], [:erlang, :put]}, [], [{module, tuple}, true]}
                 {clause_meta, args, guards, {:__block__, [], [probe, body]}}
               end
 
@@ -1160,11 +1160,8 @@ defmodule Code.SyncTest do
       assert [:attributes, :definitions, :file, :module, :unreachable] -- keys == []
 
       assert CodeTest.Instrumented.value() == :ok
+      assert Process.get({CodeTest.Instrumented, {:value, 0}})
       assert CodeTest.Instrumented.__info__(:attributes)[:instrumented] == [true]
-
-      {:beam_file, _, _, _, _, code} = :beam_disasm.file(binary)
-      [instructions] = for {:function, :value, 0, _, instructions} <- code, do: instructions
-      assert Enum.any?(instructions, &match?({:executable_line, _, 1}, &1))
 
       # The debug info keeps the definitions before instrumentation
       {:ok, {_, [debug_info: {:debug_info_v1, backend, data}]}} =

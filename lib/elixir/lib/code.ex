@@ -2184,13 +2184,11 @@ defmodule Code do
         * `:attributes` - the persisted module attributes as a list of
           `{key, value}`
 
-      The instrumenter may change `:definitions` and `:attributes`. In a
-      body, `{:__executable_line__, meta, [index]}` becomes Erlang's
-      `executable_line` instruction with `index`, which the VM counts when
-      it runs in a coverage mode (see `:code.set_coverage_mode/1`) and reports
-      through `:code.get_coverage/2`. Variables an instrumenter adds need a
-      `:version` in their metadata that no other variable of the clause has.
-      The module's debug info keeps the definitions before instrumentation.
+      The instrumenter may change `:definitions` and `:attributes`, and its
+      changes must be expanded quoted expressions, such as remote calls.
+      Variables an instrumenter adds need a `:version` in their metadata that
+      no other variable of the clause has. The module's debug info keeps the
+      definitions before instrumentation.
 
       When a macro is used in the module that defines it, the compiler runs
       it from the module's stored definitions, because the module hasn't been
@@ -2202,9 +2200,7 @@ defmodule Code do
       `[{{name, arity}, kind, meta, clauses}]`. The function returns that
       definition's clauses, each a `{meta, args, guards, body}` tuple. They
       are used for that call only: the module is compiled from its original
-      definitions. They are evaluated with `:erl_eval`, so
-      instrumentation must be ordinary Elixir code, such as remote calls, and
-      not `__executable_line__`.
+      definitions. They are evaluated with `:erl_eval`.
 
       Defaults to `nil`.
 
