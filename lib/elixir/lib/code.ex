@@ -2191,6 +2191,20 @@ defmodule Code do
       through `:code.get_coverage/2`. Variables an instrumenter adds need a
       `:version` in their metadata that no other variable of the clause has.
       The module's debug info keeps the definitions before instrumentation.
+
+      When a macro is used in the module that defines it, the compiler runs
+      it from the module's stored definitions, because the module hasn't been
+      compiled yet. If `module` exports `instrument_local/5`, each time the
+      compiler does, it calls
+      `module.instrument_local(defined_module, kind, {name, arity}, clauses, opts)`
+      with the expanded clauses of that macro, or of a local function the macro
+      calls, and runs the clauses it returns. Each clause is a
+      `{meta, args, guards, body}` tuple, as in `:definitions`. The returned
+      clauses are used for that call only: the module is compiled from its
+      original definitions. They are evaluated with `:erl_eval`, so
+      instrumentation must be ordinary Elixir code, such as remote calls, and
+      not `__executable_line__`.
+
       Defaults to `nil`.
 
     * `:module_definition` (since v1.20.0) - stores if the module definition should
