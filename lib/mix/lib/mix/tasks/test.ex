@@ -433,10 +433,8 @@ defmodule Mix.Tasks.Test do
   project defines are consolidated with them too, including in umbrella
   projects, which consolidate once all children compiled. Outside umbrella
   projects, the protocols of Elixir and of dependencies are consolidated
-  with them as well. The options
-  stay in the project's `:elixirc_options` until the VM exits. A tool that loads
-  modules in a coverage mode calls `:code.set_coverage_mode/1` in
-  `elixirc_options/1`, before any of the project's modules are loaded.
+  with them as well. The options stay in the project's `:elixirc_options`
+  until the VM exits.
 
   ### Agentic usage
 
