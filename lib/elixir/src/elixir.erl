@@ -94,6 +94,7 @@ start(_Type, _Args) ->
     {no_halt, false},
 
     %% Compiler options
+    {coverage, nil},
     {debug_info, true},
     {docs, true},
     {erlc_options, []},

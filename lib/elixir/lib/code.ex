@@ -335,7 +335,8 @@ defmodule Code do
                                   :on_undefined_variable,
                                   :infer_signatures,
                                   :no_warn_undefined,
-                                  :module_definition
+                                  :module_definition,
+                                  :coverage
                                 ]
 
   @doc """
@@ -2129,6 +2130,16 @@ defmodule Code do
 
   Available options are:
 
+    * `:coverage` (since v1.22.0) - counts the code of the project that runs
+      while it compiles, for test coverage tools. It's a keyword list with
+      `:root`, a directory, and `:exclude`, a list of directories: code from a
+      file under `:root`, outside every directory in `:exclude`, and that isn't
+      an `.exs` file gets probes in every module compiled while the option is
+      set, including the definitions the compiler evaluates while their module
+      is compiling, such as a macro used in the module that defines it. The
+      debug info keeps the code without probes. The process that sets the
+      option owns the counts. Defaults to `nil`.
+
     * `:debug_info` - when `true`, retains debug information in the compiled
       module. This option can also be overridden per module using the `@compile`
       directive. Defaults to `true`.
@@ -2245,6 +2256,26 @@ defmodule Code do
     end
 
     :elixir_config.put(key, value)
+    :ok
+  end
+
+  def put_compiler_option(:coverage, value) do
+    case value do
+      nil ->
+        :ok
+
+      [_ | _] ->
+        if not (Keyword.keyword?(value) and is_binary(value[:root])) do
+          raise "compiler option :coverage should be nil or a keyword list with :root, got: #{inspect(value)}"
+        end
+
+        Code.Coverage.setup(value)
+
+      _ ->
+        raise "compiler option :coverage should be nil or a keyword list with :root, got: #{inspect(value)}"
+    end
+
+    :elixir_config.put(:coverage, value)
     :ok
   end
 

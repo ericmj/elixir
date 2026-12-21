@@ -136,7 +136,7 @@ scope(_Meta, ExpandCaptures) ->
 %% Static compilation hook, used in protocol consolidation
 
 consolidate(Map, Checker, TypeSpecs, DocsChunk) ->
-  {Prefix, Forms, _Def, _Defmacro, _Macros} = dynamic_form(Map, nil),
+  {Prefix, Forms, _Def, _Defmacro, _Macros} = dynamic_form(coverage(Map), nil),
   CheckerChunk = checker_chunk(Checker, chunk_opts(Map)),
   load_form(Map, Prefix, Forms, TypeSpecs, DocsChunk ++ CheckerChunk).
 
@@ -166,13 +166,22 @@ compile(#{module := Module, anno := Anno} = BaseMap, Signatures) ->
     end,
 
   MD5 = ets:lookup_element(Set, exports_md5, 2),
-  {Prefix, Forms, Def, Defmacro, Macros} = dynamic_form(Map, MD5),
+  {Prefix, Forms, Def, Defmacro, Macros} = dynamic_form(coverage(Map), MD5),
   {Types, Callbacks, TypeSpecs} = typespecs_form(Map, TranslatedTypespecs, Macros),
 
   ChunkOpts = chunk_opts(Map),
   DocsChunk = docs_chunk(Map, Set, Module, Anno, Def, Defmacro, Types, Callbacks, ChunkOpts),
   CheckerChunk = checker_chunk(Map, Def, Signatures, ChunkOpts),
   load_form(Map, Prefix, Forms, TypeSpecs, DocsChunk ++ CheckerChunk).
+
+%% With the coverage compiler option, the definitions translated into the
+%% module count the code they run while the project compiles. The debug info
+%% keeps the definitions without probes.
+coverage(Map) ->
+  case elixir_config:get(coverage) of
+    nil -> Map;
+    _ -> 'Elixir.Code.Coverage':instrument_module(Map)
+  end.
 
 chunk_opts(Map) ->
   case lists:member(deterministic, ?key(Map, compile_opts)) of

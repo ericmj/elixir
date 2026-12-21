@@ -27,6 +27,15 @@ local_for(Meta, Name, Arity, Kinds, E) ->
   end,
   fun_for(Meta, ?key(E, module), Name, Arity, Kinds, {value, External}).
 
+%% With the coverage compiler option, the clauses of a macro expanded in
+%% its own module, and of the local functions it calls, count the code they
+%% run while the module compiles.
+coverage(Clauses, Module, Kind, Tuple) ->
+  case elixir_config:get(coverage) of
+    nil -> Clauses;
+    _ -> 'Elixir.Code.Coverage':instrument_local(Module, elixir_module:file(Module), Kind, Tuple, Clauses)
+  end.
+
 %% Finds the local definition for an external module.
 external_for(Meta, Module, Name, Arity, Kinds) ->
   fun_for(Meta, Module, Name, Arity, Kinds, none).
@@ -43,7 +52,7 @@ fun_for(Meta, Module, Name, Arity, Kinds, External) ->
         true ->
           (Kind == defmacrop) andalso track_defmacrop(Module, Tuple),
           Local = {value, fun(Fun, Args) -> invoke_local(Meta, Module, Fun, Args, External) end},
-          Clauses = [Clause || {_, Clause} <- ClausesPairs],
+          Clauses = coverage([Clause || {_, Clause} <- ClausesPairs], Module, Kind, Tuple),
           elixir_erl:definition_to_anonymous(Kind, LocalMeta, Clauses, Local, External);
         false ->
           false

@@ -322,6 +322,144 @@ defmodule Mix.Tasks.TestTest do
       end)
     end
 
+    test "compiles the project with the tool's instrumentation" do
+      in_fixture("test_stale", fn ->
+        File.mkdir_p!("deps/instrumenter/lib")
+
+        File.write!("deps/instrumenter/mix.exs", """
+        defmodule Instrumenter.MixProject do
+          use Mix.Project
+
+          def project do
+            [app: :instrumenter, version: "0.0.1"]
+          end
+        end
+        """)
+
+        File.write!("deps/instrumenter/lib/instrumenter.ex", """
+        defmodule Instrumenter do
+          def elixirc_options(_opts), do: [coverage: [root: File.cwd!()]]
+
+          def start(_compile_path, _opts) do
+            fn ->
+              for module <- [A, B] do
+                count =
+                  Enum.sum(
+                    for {key, _lines, _points} <- Code.Coverage.take(module),
+                        do: key |> Code.Coverage.counts() |> Tuple.sum()
+                  )
+
+                IO.puts("\#{inspect(module)}: \#{count}")
+              end
+
+              IO.puts("docs: \#{inspect(Code.fetch_docs(A))}")
+            end
+          end
+        end
+        """)
+
+        File.write!("mix.exs", """
+        defmodule TestStale.MixProject do
+          use Mix.Project
+
+          def project do
+            [
+              app: :test_stale,
+              version: "0.0.1",
+              test_load_filters: [fn file -> String.ends_with?(file, "_test_stale.exs") end],
+              test_coverage: [tool: Instrumenter],
+              elixirc_options: [docs: false],
+              deps: [{:instrumenter, path: "deps/instrumenter"}]
+            ]
+          end
+
+          def application do
+            [applications: []]
+          end
+        end
+        """)
+
+        # The tests call A.f/0 and B.f/0, which calls A.f/0.
+        output = mix(["test", "--cover"])
+        assert output =~ "Compiling 2 files (.ex)"
+        assert output =~ "A: 2"
+        assert output =~ "B: 1"
+        assert output =~ "docs: {:error, :chunk_not_found}"
+
+        # Without recompiling, the modules have no counters in this VM.
+        output = mix(["test", "--cover"])
+        refute output =~ "Compiling"
+        assert output =~ "A: 0"
+
+        assert mix(["test", "--cover=true", "--force"]) =~ "A: 2"
+
+        output = mix(["test"])
+        assert output =~ "Compiling 2 files (.ex)"
+        refute output =~ "A: "
+      end)
+    end
+
+    test "compiles each app of an umbrella with its tool's instrumentation" do
+      in_fixture("umbrella_test", fn ->
+        File.mkdir_p!("instrumenter/lib")
+
+        File.write!("instrumenter/mix.exs", """
+        defmodule Instrumenter.MixProject do
+          use Mix.Project
+
+          def project do
+            [app: :instrumenter, version: "0.0.1"]
+          end
+        end
+        """)
+
+        File.write!("instrumenter/lib/instrumenter.ex", """
+        defmodule Instrumenter do
+          def elixirc_options(_opts), do: [coverage: [root: File.cwd!()]]
+
+          def start(_compile_path, opts) do
+            fn ->
+              for module <- opts[:modules] do
+                count =
+                  Enum.sum(
+                    for {key, _lines, _points} <- Code.Coverage.take(module),
+                        do: key |> Code.Coverage.counts() |> Tuple.sum()
+                  )
+
+                IO.puts("\#{inspect(module)}: \#{count}")
+              end
+            end
+          end
+        end
+        """)
+
+        # Bar.Protocol is consolidated once both apps compiled, with the
+        # options of bar, the app that defines it.
+        for {app, modules} <- [foo: [Foo], bar: [Bar, Bar.Protocol]] do
+          File.write!("apps/#{app}/mix.exs", """
+          defmodule #{inspect(hd(modules))}.MixProject do
+            use Mix.Project
+
+            def project do
+              [
+                app: #{inspect(app)},
+                version: "0.1.0",
+                test_load_filters: [~r/.*_tests\\.exs/],
+                test_coverage: [tool: Instrumenter, modules: #{inspect(modules)}],
+                deps: [{:instrumenter, path: "../../instrumenter"}]
+              ]
+            end
+          end
+          """)
+        end
+
+        output = mix(["test", "--cover"])
+        assert output =~ ~r"Foo: [1-9]"
+        assert output =~ ~r"Bar: [1-9]"
+        assert output =~ ~r"Bar.Protocol: [1-9]"
+      end)
+    end
+
     test "supports projects without modules" do
       in_fixture("test_failed", fn ->
         assert {output, 0} = mix_code(["test", "--cover"], [{"PASS_FAILING_TESTS", "true"}])

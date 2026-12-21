@@ -31,6 +31,13 @@ defmodule Mix.Compilers.Protocol do
         opts ++ Keyword.take(config, [:consolidate_protocols])
       end
 
+    opts =
+      if "--cover" in args do
+        Keyword.put(opts, :compiler_options, Mix.State.get(:coverage_compiler_options, %{}))
+      else
+        opts
+      end
+
     # Because this function is called outside of the usual compiler loop,
     # we need a build lock.
     Mix.Project.with_build_lock(config, fn ->
@@ -176,15 +183,34 @@ defmodule Mix.Compilers.Protocol do
     :noop
   end
 
+  # `opts[:compiler_options]` maps a compile path to the compiler options
+  # of the protocols whose beams are found there first. Compiler options are
+  # global, so each group of protocols is consolidated in turn.
   defp consolidate(protocols, paths, output, opts) do
     File.mkdir_p!(output)
+    compiler_options = Keyword.get(opts, :compiler_options, %{})
 
     protocols
     |> Enum.uniq()
-    |> Enum.map(&Task.async(fn -> consolidate_each(&1, paths, output, opts) end))
-    |> Enum.map(&Task.await(&1, :infinity))
+    |> Enum.group_by(&Map.get(compiler_options, protocol_path(&1, paths), []))
+    |> Enum.each(fn {group_options, protocols} ->
+      previous = Code.compiler_options(group_options)
+
+      try do
+        protocols
+        |> Enum.map(&Task.async(fn -> consolidate_each(&1, paths, output, opts) end))
+        |> Enum.map(&Task.await(&1, :infinity))
+      after
+        Code.compiler_options(previous)
+      end
+    end)
 
     :ok
+  end
+
+  defp protocol_path(protocol, paths) do
+    beam = Atom.to_charlist(protocol) ++ ~c".beam"
+    Enum.find_value(paths, fn {path, files} -> if beam in files, do: List.to_string(path) end)
   end
 
   defp consolidate_each(protocol, paths, output, opts) do
