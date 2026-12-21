@@ -638,7 +638,9 @@ defmodule Mix.Tasks.Test do
 
     # --warnings-as-errors in test does not pass down to compile,
     # if you need this, call compile explicitly before.
-    Mix.Task.run("compile", args -- ["--warnings-as-errors"])
+    compile_args = args -- ["--warnings-as-errors"]
+    compile_args = if opts[:cover], do: ["--cover" | compile_args], else: compile_args
+    Mix.Task.run("compile", compile_args)
 
     project = Mix.Project.config()
 

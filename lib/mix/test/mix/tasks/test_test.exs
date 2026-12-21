@@ -406,6 +406,7 @@ defmodule Mix.Tasks.TestTest do
         assert output =~ "docs: {:error, :chunk_not_found}"
 
         assert mix(["test", "--cover"]) =~ "A: 2"
+        assert mix(["test", "--cover=true"]) =~ "A: 2"
 
         output = mix(["test"])
         assert output =~ "Compiling 2 files (.ex)"
