@@ -431,7 +431,10 @@ defmodule Mix.Tasks.Test do
   project, so switching between `mix test` and `mix test --cover`
   recompiles the project, but not its dependencies. The protocols the
   project defines are consolidated with them too, including in umbrella
-  projects, which consolidate once all children compiled. A tool that loads
+  projects, which consolidate once all children compiled. Outside umbrella
+  projects, the protocols of Elixir and of dependencies are consolidated
+  with them as well, so `instrument/2` should leave modules that aren't the
+  project's unchanged, for example by checking their `:file`. A tool that loads
   modules in a coverage mode calls `:code.set_coverage_mode/1` in
   `elixirc_options/1`, before any of the project's modules are loaded.
 
