@@ -2137,8 +2137,8 @@ defmodule Code do
       an `.exs` file gets probes in every module compiled while the option is
       set, including the definitions the compiler evaluates while their module
       is compiling, such as a macro used in the module that defines it. The
-      debug info keeps the code without probes. The process that sets the
-      option owns the counts. Defaults to `nil`.
+      debug info keeps the code without probes. The first process that sets
+      the option owns the counts. Defaults to `nil`.
 
     * `:debug_info` - when `true`, retains debug information in the compiled
       module. This option can also be overridden per module using the `@compile`
