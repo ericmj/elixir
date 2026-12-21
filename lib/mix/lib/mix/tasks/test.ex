@@ -420,6 +420,24 @@ defmodule Mix.Tasks.Test do
   It must return either `nil` or an anonymous function of zero arity that
   will run after the test suite is done.
 
+  A tool that needs the project compiled with other compiler options, such
+  as `erlc_options: [:line_coverage]`, also exports
+  `elixirc_options/1`. When `mix test --cover` compiles a project, or each
+  child of an umbrella project, it calls `elixirc_options/1` with the
+  project's `test_coverage` configuration before any of the project's files
+  are compiled, and merges the compiler options it returns into the
+  project's `:elixirc_options`. As with any `:elixirc_options`, they apply
+  only to the project's own source files and changing them recompiles the
+  project, so switching between `mix test` and `mix test --cover`
+  recompiles the project, but not its dependencies. The protocols the
+  project defines are consolidated with them too, including in umbrella
+  projects, which consolidate once all children compiled. Outside umbrella
+  projects, the protocols of Elixir and of dependencies are consolidated
+  with them as well. The options stay in the project's `:elixirc_options`
+  until the VM exits. A tool that loads
+  modules in a coverage mode calls `:code.set_coverage_mode/1` in
+  `elixirc_options/1`, before any of the project's modules are loaded.
+
   ### Agentic usage
 
   Coding agents have two options to automate coverage usage:
@@ -623,7 +641,9 @@ defmodule Mix.Tasks.Test do
 
     # --warnings-as-errors in test does not pass down to compile,
     # if you need this, call compile explicitly before.
-    Mix.Task.run("compile", args -- ["--warnings-as-errors"])
+    compile_args = args -- ["--warnings-as-errors"]
+    compile_args = if opts[:cover], do: ["--cover" | compile_args], else: compile_args
+    Mix.Task.run("compile", compile_args)
 
     project = Mix.Project.config()
 

@@ -66,10 +66,10 @@ erl_to_core(Forms, Opts) ->
   %% TODO: Remove parse transform handling on Elixir v2.0
   case requires_abstract_format(Opts, false) of
     false ->
-      v3_core:module(Forms, Opts);
+      v3_core:module(line_coverage(Forms, Opts), Opts);
 
     beam_debug_info ->
-      {ok, DbgForms} = sys_coverage:beam_debug_info(Forms),
+      {ok, DbgForms} = sys_coverage:beam_debug_info(line_coverage(Forms, Opts)),
       v3_core:module(DbgForms, Opts);
 
     parse_transform ->
@@ -77,6 +77,18 @@ erl_to_core(Forms, Opts) ->
         {ok, _Module, Core, Warnings} -> {ok, Core, Warnings};
         {error, Errors, Warnings} -> {error, Errors, Warnings}
       end
+  end.
+
+%% The Erlang compiler inserts executable_line instructions for
+%% line_coverage in a pass over the abstract format, before v3_core.
+line_coverage(Forms, Opts) ->
+  case lists:member(line_coverage, Opts) of
+    true ->
+      {ok, CoverageForms} = sys_coverage:module(Forms, Opts),
+      CoverageForms;
+
+    false ->
+      Forms
   end.
 
 requires_abstract_format([{parse_transform, _} | _], _Default) ->
