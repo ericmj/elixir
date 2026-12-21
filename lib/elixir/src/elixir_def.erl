@@ -63,16 +63,9 @@ instrument_local(Module, Kind, Tuple, Meta, Clauses) ->
     nil ->
       Clauses;
     {Instrument, Opts} ->
-      _ = code:ensure_loaded(Instrument),
-
-      case erlang:function_exported(Instrument, instrument_local, 2) of
-        true ->
-          Map = #{module => Module, file => elixir_module:file(Module),
-                  definitions => [{Tuple, Kind, Meta, Clauses}]},
-          Instrument:instrument_local(Map, Opts);
-        false ->
-          Clauses
-      end
+      Map = #{module => Module, file => elixir_module:file(Module),
+              definitions => [{Tuple, Kind, Meta, Clauses}]},
+      Instrument:instrument_local(Map, Opts)
   end.
 
 invoke_local(Meta, Module, ErlName, Args, External) ->

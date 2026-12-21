@@ -2192,10 +2192,9 @@ defmodule Code do
 
       When a macro is used in the module that defines it, the compiler runs
       it from the module's stored definitions, because the module hasn't been
-      compiled yet. If `module` exports `instrument_local/2`, each time the
-      compiler does, it calls `module.instrument_local(map, opts)` with the
-      definition of that macro, or of a local function the macro calls, and
-      runs the clauses it returns. `map` has the `:module` and `:file` keys
+      compiled yet. Each time the compiler does, it calls
+      `module.instrument_local(map, opts)` with the definition of that macro,
+      or of a local function the macro calls, and runs the clauses it returns. `map` has the `:module` and `:file` keys
       above, and `:definitions` with only that definition, as
       `[{{name, arity}, kind, meta, clauses}]`. The function returns that
       definition's clauses, each a `{meta, args, guards, body}` tuple. They

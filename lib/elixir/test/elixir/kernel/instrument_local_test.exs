@@ -24,10 +24,6 @@ defmodule Kernel.InstrumentLocalTest do
     :ok
   end
 
-  defmodule WithoutLocal do
-    def instrument(map, _opts), do: map
-  end
-
   setup do
     Code.put_compiler_option(:instrument, {__MODULE__, :opts})
     on_exit(fn -> Code.put_compiler_option(:instrument, nil) end)
@@ -89,18 +85,6 @@ defmodule Kernel.InstrumentLocalTest do
 
     assert_received {:hit, {[], NoOptions, :defmacrop, {:double, 1}}}
     assert NoOptions.four() == 4
-  end
-
-  test "does not instrument when the module doesn't export instrument_local/2" do
-    Code.put_compiler_option(:instrument, WithoutLocal)
-
-    defmodule NoLocalCallback do
-      defmacrop double(x), do: quote(do: unquote(x) * 2)
-      def four, do: double(2)
-    end
-
-    refute_received {:hit, _}
-    assert NoLocalCallback.four() == 4
   end
 
   test "does not instrument without the :instrument option" do
