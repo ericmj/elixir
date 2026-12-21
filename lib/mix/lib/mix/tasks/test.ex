@@ -434,7 +434,8 @@ defmodule Mix.Tasks.Test do
   projects, which consolidate once all children compiled. Outside umbrella
   projects, the protocols of Elixir and of dependencies are consolidated
   with them as well, so `instrument/2` should leave modules that aren't the
-  project's unchanged, for example by checking their `:file`. A tool that loads
+  project's unchanged, for example by checking their `:file`. The options
+  stay in the project's `:elixirc_options` until the VM exits. A tool that loads
   modules in a coverage mode calls `:code.set_coverage_mode/1` in
   `elixirc_options/1`, before any of the project's modules are loaded.
 
