@@ -75,18 +75,6 @@ defmodule Kernel.InstrumentLocalTest do
     assert DefaultsMacro.two() == 2
   end
 
-  test "passes a module given without options an empty list" do
-    Code.put_compiler_option(:instrument, __MODULE__)
-
-    defmodule NoOptions do
-      defmacrop double(x), do: quote(do: unquote(x) * 2)
-      def four, do: double(2)
-    end
-
-    assert_received {:hit, {[], NoOptions, :defmacrop, {:double, 1}}}
-    assert NoOptions.four() == 4
-  end
-
   test "does not instrument without the :instrument option" do
     Code.put_compiler_option(:instrument, nil)
 

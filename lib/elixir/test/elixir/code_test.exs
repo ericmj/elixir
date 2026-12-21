@@ -954,10 +954,10 @@ defmodule CodeTest do
     end
 
     message =
-      "compiler option :instrument should be nil, a module or a {module, opts} tuple, got: \"Mod\""
+      "compiler option :instrument should be nil or a {module, opts} tuple, got: Mod"
 
     assert_raise RuntimeError, message, fn ->
-      Code.put_compiler_option(:instrument, Process.get(:unused, "Mod"))
+      Code.put_compiler_option(:instrument, Process.get(:unused, Mod))
     end
   end
 

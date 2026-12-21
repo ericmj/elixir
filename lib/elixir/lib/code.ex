@@ -2167,8 +2167,8 @@ defmodule Code do
       it will disable this option during test (as there is typically no need to infer
       signatures for test files). Outside of Mix projects, it defaults to `[:elixir]`.
 
-    * `:instrument` (since v1.22.0) - a module, or a `{module, opts}` tuple,
-      that instruments every module compiled while it is set, for example to
+    * `:instrument` (since v1.22.0) - a `{module, opts}` tuple whose module
+      instruments every module compiled while it is set, for example to
       measure test coverage. Before a module is translated to Erlang, the
       compiler calls `module.instrument(map, opts)` and translates the map it
       returns. `map` has the module's expanded definitions:
@@ -2286,20 +2286,16 @@ defmodule Code do
   end
 
   def put_compiler_option(:instrument, value) do
-    value =
-      case value do
-        nil ->
-          nil
+    case value do
+      nil ->
+        :ok
 
-        module when is_atom(module) ->
-          {module, []}
+      {module, _opts} when is_atom(module) ->
+        :ok
 
-        {module, _opts} = value when is_atom(module) ->
-          value
-
-        _ ->
-          raise "compiler option :instrument should be nil, a module or a {module, opts} tuple, got: #{inspect(value)}"
-      end
+      _ ->
+        raise "compiler option :instrument should be nil or a {module, opts} tuple, got: #{inspect(value)}"
+    end
 
     :elixir_config.put(:instrument, value)
     :ok
